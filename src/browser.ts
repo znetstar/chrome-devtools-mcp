@@ -110,9 +110,7 @@ export async function ensureBrowserConnected(options: {
         logger(
           `Connection attempt ${attempt + 1} failed, retrying in ${retryDelays[attempt]}ms...`,
         );
-        await new Promise(resolve =>
-          setTimeout(resolve, retryDelays[attempt]),
-        );
+        await new Promise(resolve => setTimeout(resolve, retryDelays[attempt]));
         // Re-read DevToolsActivePort in case Chrome restarted with a new port.
         if (autoConnect && options.userDataDir) {
           try {
@@ -163,7 +161,11 @@ async function readDevToolsActivePort(
       return;
     } catch (error) {
       // Validation errors (invalid port/format) won't self-resolve — fail immediately.
-      if (error instanceof Error && (error.message.startsWith('Invalid port') || error.message.startsWith('Invalid DevToolsActivePort'))) {
+      if (
+        error instanceof Error &&
+        (error.message.startsWith('Invalid port') ||
+          error.message.startsWith('Invalid DevToolsActivePort'))
+      ) {
         throw error;
       }
       lastError = error;
