@@ -5,7 +5,11 @@
  */
 
 import assert from 'node:assert';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import {afterEach, describe, it} from 'node:test';
+import {pathToFileURL} from 'node:url';
 
 import sinon from 'sinon';
 
@@ -144,7 +148,7 @@ describe('McpContext', () => {
       response.setIncludeNetworkRequests(true);
       const result = await response.handle('test', context);
 
-      t.assert.snapshot?.(JSON.stringify(result.structuredContent, null, 2));
+      t.assert.snapshot(JSON.stringify(result.structuredContent, null, 2));
     });
   });
 
@@ -161,7 +165,7 @@ describe('McpContext', () => {
       response.attachNetworkRequest(456);
       const result = await response.handle('test', context);
 
-      t.assert.snapshot?.(JSON.stringify(result.structuredContent, null, 2));
+      t.assert.snapshot(JSON.stringify(result.structuredContent, null, 2));
     });
   });
 
@@ -208,9 +212,90 @@ describe('McpContext', () => {
       });
       const result = await response.handle('test', context);
 
-      t.assert.snapshot?.(JSON.stringify(result.structuredContent, null, 2));
+      t.assert.snapshot(JSON.stringify(result.structuredContent, null, 2));
 
       fromStub.restore();
+    });
+  });
+
+  it('can store and retrieve roots', async () => {
+    await withMcpContext(async (_response, context) => {
+      const roots = [{uri: 'file:///test', name: 'test'}];
+      context.setRoots(roots);
+      const actualRoots = context.roots();
+      assert.ok(
+        actualRoots?.some(r => r.name === 'test'),
+        'Should contain the set root',
+      );
+      assert.ok(
+        actualRoots?.some(r => r.name === 'temp'),
+        'Should contain the temp root',
+      );
+    });
+  });
+
+  it('validatePath allows paths within roots', async () => {
+    await withMcpContext(async (_response, context) => {
+      const workspacePath = path.resolve(os.homedir(), 'workspace-test');
+      await fs.mkdir(workspacePath, {recursive: true});
+      try {
+        const roots = [
+          {uri: pathToFileURL(workspacePath).href, name: 'workspace'},
+        ];
+        context.setRoots(roots);
+        // Valid path within root
+        await context.validatePath(path.join(workspacePath, 'test.txt'));
+        await context.validatePath(workspacePath);
+
+        // Invalid path outside root and outside temp dir
+        const outsidePath = path.resolve(os.homedir(), 'outside-test.txt');
+        await assert.rejects(
+          context.validatePath(outsidePath),
+          /Access denied/,
+        );
+      } finally {
+        await fs.rm(workspacePath, {recursive: true, force: true});
+      }
+    });
+  });
+
+  it('validatePath allows non-existent nested paths within roots', async () => {
+    await withMcpContext(async (_response, context) => {
+      const workspacePath = path.resolve(os.homedir(), 'workspace-test-nested');
+      await fs.mkdir(workspacePath, {recursive: true});
+      try {
+        const roots = [
+          {uri: pathToFileURL(workspacePath).href, name: 'workspace'},
+        ];
+        context.setRoots(roots);
+        // Valid path within root with non-existent intermediate directories
+        await context.validatePath(
+          path.join(workspacePath, 'dir1', 'dir2', 'test.txt'),
+        );
+      } finally {
+        await fs.rm(workspacePath, {recursive: true, force: true});
+      }
+    });
+  });
+
+  it('validatePath allows all paths if roots are undefined (legacy)', async () => {
+    await withMcpContext(async (_response, context) => {
+      context.setRoots(undefined);
+      await context.validatePath(path.resolve(os.homedir(), 'anywhere.txt'));
+    });
+  });
+
+  it('validatePath denies paths outside os.tmpdir() if roots list is empty', async () => {
+    await withMcpContext(async (_response, context) => {
+      context.setRoots([]);
+      // Should allow temp dir
+      await context.validatePath(path.join(os.tmpdir(), 'test.txt'));
+
+      // Should deny outside temp dir
+      await assert.rejects(
+        context.validatePath(path.resolve(os.homedir(), 'anywhere.txt')),
+        /Access denied/,
+      );
     });
   });
 });

@@ -150,35 +150,29 @@ export const cliOptions = {
   experimentalPageIdRouting: {
     type: 'boolean',
     describe:
-      'Whether to expose pageId on page-scoped tools and route requests by page ID.',
-    hidden: true,
+      'Whether to expose pageId on page-scoped tools and route requests by page ID (useful for concurrent agent sessions).',
   },
   experimentalDevtools: {
     type: 'boolean',
     describe: 'Whether to enable automation over DevTools targets',
-    hidden: true,
   },
   experimentalVision: {
     type: 'boolean',
     describe:
       'Whether to enable coordinate-based tools such as click_at(x,y). Usually requires a computer-use model able to produce accurate coordinates by looking at screenshots.',
-    hidden: false,
   },
   experimentalMemory: {
     type: 'boolean',
     describe: 'Whether to enable experimental memory tools.',
-    hidden: true,
   },
   experimentalStructuredContent: {
     type: 'boolean',
     describe: 'Whether to output structured formatted content.',
-    hidden: true,
   },
   experimentalIncludeAllPages: {
     type: 'boolean',
     describe:
       'Whether to include all kinds of pages such as webviews or background pages as pages.',
-    hidden: true,
   },
   experimentalNavigationAllowlist: {
     type: 'boolean',
@@ -200,7 +194,7 @@ export const cliOptions = {
     describe: 'Path to ffmpeg executable for screencast recording.',
     implies: 'experimentalScreencast',
   },
-  experimentalWebmcp: {
+  categoryExperimentalWebmcp: {
     type: 'boolean',
     describe:
       'Set to true to enable debugging WebMCP tools. Requires Chrome 149+ with the following flags: `--enable-features=WebMCPTesting,DevToolsWebMCPSupport`',
@@ -237,11 +231,11 @@ export const cliOptions = {
     describe:
       'Set to true to include tools related to extensions. Note: This feature is currently only supported with a pipe connection. autoConnect, browserUrl, and wsEndpoint are not supported with this feature until 149 will be released.',
   },
-  categoryInPageTools: {
+  categoryExperimentalThirdParty: {
     type: 'boolean',
-    hidden: true,
+    default: false,
     describe:
-      'Set to true to enable tools exposed by the inspected page itself',
+      'Set to true to enable third-party developer tools exposed by the inspected page itself',
   },
   performanceCrux: {
     type: 'boolean',
@@ -284,14 +278,18 @@ export const cliOptions = {
   redactNetworkHeaders: {
     type: 'boolean',
     describe:
-      'If true, redacts some of the network headers considered senstive before returning to the client.',
+      'If true, redacts some of the network headers considered sensitive before returning to the client.',
     default: false,
   },
 } satisfies Record<string, YargsOptions>;
 
 export type ParsedArguments = ReturnType<typeof parseArguments>;
 
-export function parseArguments(version: string, argv = process.argv) {
+export function parseArguments(
+  version: string,
+  argv = process.argv,
+  env = process.env,
+) {
   const yargsInstance = yargs(hideBin(argv))
     .scriptName('npx chrome-devtools-mcp@latest')
     .options(cliOptions)
@@ -305,6 +303,12 @@ export function parseArguments(version: string, argv = process.argv) {
         !args.executablePath
       ) {
         args.channel = 'stable';
+      }
+      if (env['CI'] || env['CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS']) {
+        console.error(
+          "turning off usage statistics. process.env['CI'] || process.env['CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS'] is set.",
+        );
+        args.usageStatistics = false;
       }
       return true;
     })

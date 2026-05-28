@@ -11,7 +11,7 @@ import net from 'node:net';
 import {logger} from '../logger.js';
 import type {CallToolResult} from '../third_party/index.js';
 import {PipeTransport} from '../third_party/index.js';
-import {saveTemporaryFile} from '../utils/files.js';
+import {getTempFilePath} from '../utils/files.js';
 
 import type {DaemonMessage, DaemonResponse} from './types.js';
 import {
@@ -154,13 +154,8 @@ export async function handleResponse(
   if (response.isError) {
     return JSON.stringify(response.content);
   }
-  if (format === 'json') {
-    if (response.structuredContent) {
-      return JSON.stringify(response.structuredContent);
-    }
-    // Fall-through to text for backward compatibility.
-  }
   const chunks = [];
+  const images: Array<{filePath: string; mimeType: string}> = [];
   for (const content of response.content) {
     if (content.type === 'text') {
       chunks.push(content.text);
@@ -179,11 +174,23 @@ export async function handleResponse(
       }
       const data = Buffer.from(imageData, 'base64');
       const name = crypto.randomUUID();
-      const {filepath} = await saveTemporaryFile(data, `${name}${extension}`);
+      const filepath = await getTempFilePath(`${name}${extension}`);
+      fs.writeFileSync(filepath, data);
+      images.push({filePath: filepath, mimeType});
       chunks.push(`Saved to ${filepath}.`);
     } else {
       throw new Error('Not supported response content type');
     }
+  }
+  if (format === 'json') {
+    if (response.structuredContent) {
+      const structuredContent = {
+        ...response.structuredContent,
+        ...(images.length ? {images} : {}),
+      };
+      return JSON.stringify(structuredContent);
+    }
+    // Fall-through to text for backward compatibility.
   }
   return format === 'md' ? chunks.join(' ') : JSON.stringify(chunks);
 }

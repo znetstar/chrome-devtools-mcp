@@ -149,8 +149,8 @@ export class TextSnapshot {
   }
 
   // ExtraHandles represent DOM nodes which might not be part of the accessibility tree, e.g. DOM nodes
-  // returned by in-page tools. We insert them into the tree by finding the closest ancestor in the
-  // tree and inserting the node as a child. The ancestor's child nodes are re-parented if necessary.
+  // returned by third-party developer tools. We insert them into the tree by finding the closest ancestor
+  // in the tree and inserting the node as a child. The ancestor's child nodes are re-parented if necessary.
   private static async insertExtraNodes(
     page: McpPage,
     idToNode: Map<string, TextSnapshotNode>,
@@ -231,9 +231,12 @@ export class TextSnapshot {
     };
 
     const findDescendantNodes = async (
-      backendNodeId: number,
+      backendNodeId?: number,
     ): Promise<Set<number>> => {
       const descendantIds = new Set<number>();
+      if (!backendNodeId) {
+        return descendantIds;
+      }
       try {
         // @ts-expect-error internal API
         const client = page.pptrPage._client();
@@ -297,6 +300,12 @@ export class TextSnapshot {
     if (extraHandles.length) {
       page.extraHandles = extraHandles;
     }
+    const reorgInfo: Array<{
+      extraNode: TextSnapshotNode;
+      attachTarget: TextSnapshotNode;
+      descendantIds: Set<number>;
+    }> = [];
+
     for (const handle of page.extraHandles) {
       const extraNode = await createExtraNode(handle);
       if (!extraNode) {
@@ -304,13 +313,13 @@ export class TextSnapshot {
       }
       idToNode.set(extraNode.id, extraNode);
       const attachTarget = (await findAncestorNode(handle)) || rootNodeWithId;
-      if (extraNode.backendNodeId !== undefined) {
-        const descendantIds = await findDescendantNodes(
-          extraNode.backendNodeId,
-        );
-        const index = moveChildNodes(attachTarget, extraNode, descendantIds);
-        attachTarget.children.splice(index, 0, extraNode);
-      }
+      const descendantIds = await findDescendantNodes(extraNode.backendNodeId);
+      reorgInfo.push({extraNode, attachTarget, descendantIds});
+    }
+
+    for (const {extraNode, attachTarget, descendantIds} of reorgInfo) {
+      const index = moveChildNodes(attachTarget, extraNode, descendantIds);
+      attachTarget.children.splice(index, 0, extraNode);
     }
   }
 }
